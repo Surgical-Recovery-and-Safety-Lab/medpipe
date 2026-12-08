@@ -1025,6 +1025,13 @@ class WorkflowConfig(BaseModel):
         Seed controlling reproducibility of stochastic operations.
     n_jobs : int or None, default=1
         Number of parallel jobs to use during model fitting.
+    n_threads : int or None, default=1
+        Maximum number of threads (OpenMP and BLAS) used by the model
+        fitting, recalibration and predictions that run in the main
+        process, such as the final fit after cross-validation. The
+        cross-validation workers started by `n_jobs` keep joblib's own
+        limit. If None, the libraries' defaults (usually one thread per
+        CPU) are used.
     preprocessing : PreprocessingConfig or None, default=None
         Configuration controlling whether and how preprocessing is
         applied.
@@ -1039,6 +1046,7 @@ class WorkflowConfig(BaseModel):
 
     random_state: int | None = Field(default=42, ge=0)
     n_jobs: int | None = Field(default=1, ge=-1)
+    n_threads: int | None = Field(default=1, ge=1)
 
     preprocessing: PreprocessingConfig | None = None
     validation: ValidationSubConfig
@@ -1798,6 +1806,13 @@ class RegressorWorkflowConfig(BaseModel):
         Seed controlling reproducibility of stochastic operations.
     n_jobs : int or None, default=1
         Number of parallel jobs to use during model fitting.
+    n_threads : int or None, default=1
+        Maximum number of threads (OpenMP and BLAS) used by the model
+        fitting, recalibration and predictions that run in the main
+        process, such as the final fit after cross-validation. The
+        cross-validation workers started by `n_jobs` keep joblib's own
+        limit. If None, the libraries' defaults (usually one thread per
+        CPU) are used.
     preprocessing : PreprocessingConfig or None, default=None
         Configuration controlling whether and how preprocessing is
         applied.
@@ -1812,6 +1827,7 @@ class RegressorWorkflowConfig(BaseModel):
 
     random_state: int | None = Field(default=42, ge=0)
     n_jobs: int | None = Field(default=1, ge=-1)
+    n_threads: int | None = Field(default=1, ge=1)
 
     preprocessing: PreprocessingConfig | None = None
     validation: RegressorValidationSubConfig
