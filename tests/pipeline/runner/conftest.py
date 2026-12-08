@@ -28,6 +28,7 @@ def mock_orchestrator() -> MagicMock:
     mock_config.meta.project_name = "test_project"
     mock_config.data.outcomes = ["MORTALITY_30D"]
     mock_config.workflow.n_jobs = 4
+    mock_config.workflow.n_threads = 1
     mock_config.workflow.validation.cross_validation.strategy = "random"
     mock_config.workflow.validation.cross_validation.n_splits = 2
     mock_config.workflow.validation.cross_validation.shuffle = True
