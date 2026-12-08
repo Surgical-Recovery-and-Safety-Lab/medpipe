@@ -26,6 +26,7 @@ from medpipe.metrics.core import (
 )
 from medpipe.metrics.registry import MetricRegistry
 from medpipe.utils.logger import get_console_logger
+from medpipe.utils.threads import limit_threads
 
 if TYPE_CHECKING:
     from medpipe.pipeline.orchestrator import MedpipeOrchestrator
@@ -72,6 +73,9 @@ class BaseEvaluator:
     n_jobs : int or None
         Number of parallel jobs used to compute each slice's bootstrap
         resamples (see `bootstrap_confidence_intervals`).
+    n_threads : int or None
+        Maximum number of native (OpenMP, BLAS) threads used by the
+        model's predictions. None leaves the libraries' defaults.
     logger : logging.Logger
         Logger instance configured under `"medpipe.evaluator"`.
 
@@ -101,6 +105,7 @@ class BaseEvaluator:
         self.ci_level = eval_config.metrics.ci_level
         self.random_state = self.orchestrator.config.workflow.random_state
         self.n_jobs = self.orchestrator.config.workflow.n_jobs
+        self.n_threads = self.orchestrator.config.workflow.n_threads
 
         # `ici` is registered globally with a fixed `cv_splines` default;
         # rebind it to this run's configured value (regression configs have
@@ -187,7 +192,8 @@ class BaseEvaluator:
         target_model = self._get_model(model, outcome)
         if not hasattr(target_model, "predict"):
             raise AttributeError("The underlying model does not implement 'predict'.")
-        return np.asarray(target_model.predict(X))
+        with limit_threads(self.n_threads):
+            return np.asarray(target_model.predict(X))
 
     def _get_predictions(
         self,
@@ -671,6 +677,9 @@ class MedpipeClassifierEvaluator(BaseEvaluator):
     n_jobs : int or None
         Number of parallel jobs used to compute each slice's bootstrap
         resamples (see `bootstrap_confidence_intervals`).
+    n_threads : int or None
+        Maximum number of native (OpenMP, BLAS) threads used by the
+        model's predictions. None leaves the libraries' defaults.
     logger : logging.Logger
         Logger instance configured under `"medpipe.evaluator"`.
 
@@ -725,7 +734,8 @@ class MedpipeClassifierEvaluator(BaseEvaluator):
             raise AttributeError(
                 "The underlying model does not implement 'predict_proba'."
             )
-        return np.asarray(target_model.predict_proba(X))
+        with limit_threads(self.n_threads):
+            return np.asarray(target_model.predict_proba(X))
 
     def decision_function(
         self,
@@ -761,7 +771,8 @@ class MedpipeClassifierEvaluator(BaseEvaluator):
             raise AttributeError(
                 "The underlying model does not implement 'decision_function'."
             )
-        return np.asarray(target_model.decision_function(X))
+        with limit_threads(self.n_threads):
+            return np.asarray(target_model.decision_function(X))
 
     def _get_predictions(
         self,
@@ -836,6 +847,9 @@ class MedpipeRegressorEvaluator(BaseEvaluator):
     n_jobs : int or None
         Number of parallel jobs used to compute each slice's bootstrap
         resamples (see `bootstrap_confidence_intervals`).
+    n_threads : int or None
+        Maximum number of native (OpenMP, BLAS) threads used by the
+        model's predictions. None leaves the libraries' defaults.
     logger : logging.Logger
         Logger instance configured under `"medpipe.evaluator"`.
 
@@ -889,7 +903,8 @@ class MedpipeRegressorEvaluator(BaseEvaluator):
             raise AttributeError(
                 "The underlying model does not implement 'predict_dist'."
             )
-        return target_model.predict_dist(X)
+        with limit_threads(self.n_threads):
+            return target_model.predict_dist(X)
 
     def _get_predictions(
         self,
