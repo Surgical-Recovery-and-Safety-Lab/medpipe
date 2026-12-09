@@ -1182,6 +1182,13 @@ class DisplayDefaultsConfig(BaseModel):
         Lower values fit faster (this runs once per bootstrap resample)
         at the cost of a coarser regularization search; `SplineCalib`'s
         own default is 5.
+    spline_trim : int, default=20
+        Number of the smallest and of the largest predicted probabilities
+        that the spline calibration curve does not cover when
+        `strategy='spline'`. The spline is still fitted on all the
+        predictions; only the range the curve is drawn over is shortened,
+        so that a few isolated predictions at either end do not make the
+        curve swing to 0 or 1. With 0 the curve covers all the predictions.
 
     """
 
@@ -1194,6 +1201,7 @@ class DisplayDefaultsConfig(BaseModel):
     strategy: Literal["uniform", "quantile", "spline"] = "uniform"
     n_jobs: int | None = Field(default=1, ge=-1)
     cv_splines: int = Field(default=3, ge=2)
+    spline_trim: int = Field(default=20, ge=0)
     model_config = {"extra": "allow"}
 
 

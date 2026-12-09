@@ -196,6 +196,33 @@ class TestPlotReliabilityDiagram:
         assert isinstance(ax, Axes)
         assert expected_file.exists()
 
+    def test_plot_reliability_diagram_spline_trim_reaches_computation(
+        self, mock_orchestrator, sample_binary_data
+    ) -> None:
+        """Test that `spline_trim` given at call time overrides the default of
+        20 and reaches `_compute_reliability_data`."""
+        y_true, probas = sample_binary_data
+        displayer = MedpipeClassifierDisplayer(orchestrator=mock_orchestrator)
+
+        with patch.object(
+            displayer,
+            "_compute_reliability_data",
+            wraps=displayer._compute_reliability_data,
+        ) as spy:
+            displayer.plot_reliability_diagram(
+                y_true=y_true, probas=probas, n_bootstraps=0, save=False
+            )
+            displayer.plot_reliability_diagram(
+                y_true=y_true,
+                probas=probas,
+                n_bootstraps=0,
+                save=False,
+                spline_trim=5,
+            )
+
+        assert spy.call_args_list[0].kwargs["spline_trim"] == 20
+        assert spy.call_args_list[1].kwargs["spline_trim"] == 5
+
     def test_plot_reliability_diagram_no_save(
         self, mock_orchestrator, sample_binary_data, tmp_path: Path
     ) -> None:

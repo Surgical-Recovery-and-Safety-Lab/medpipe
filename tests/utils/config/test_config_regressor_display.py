@@ -132,7 +132,9 @@ class TestRegressorDisplayDefaultsConfig:
         assert config.dist_yscale == "log"
         assert config.pit_n_bins == 10
 
-    @pytest.mark.parametrize("key", ["n_bins", "strategy", "cv_splines", "unknown"])
+    @pytest.mark.parametrize(
+        "key", ["n_bins", "strategy", "cv_splines", "spline_trim", "unknown"]
+    )
     def test_classifier_only_and_unknown_keys_forbidden(self, key: str) -> None:
         """Test that keys that have no effect on regression plots are rejected."""
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
