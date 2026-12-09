@@ -67,12 +67,32 @@ strategy = "uniform"
 | `n_bins` | integer | `10` | Number of bins of the reliability diagram. |
 | `strategy` | string | `"uniform"` | How the reliability diagram is computed: `"uniform"` (bins of equal width), `"quantile"` (bins with the same number of samples) or `"spline"` (a smooth curve fitted with splines). |
 | `cv_splines` | integer | `3` | Number of internal folds of the spline fit, 2 or more. Only used when `strategy` is `"spline"`. |
+| `spline_trim` | integer | `20` | Number of the smallest and of the largest predicted probabilities that the spline curve does not cover, 0 or more. The spline is still fitted on all the predictions. With `0`, the curve goes from the smallest to the largest prediction. Only used when `strategy` is `"spline"`. See [Range of the spline curve](#range-of-the-spline-curve). |
 | `dist_n_bins` | integer | `10` | Number of bins of the histogram of the predicted probabilities. It is also used for the histogram drawn under the reliability diagram. |
 | `dist_yscale` | string | `"linear"` | Scale of the y-axis of these histograms: `"linear"`, `"log"`, `"symlog"` or `"logit"`. |
 | `n_jobs` | integer | `1` | Number of parallel jobs for the bootstrap of the figures. It is independent of `workflow.n_jobs`. |
 
 !!! note
     The histograms have their own `dist_n_bins` and `dist_yscale`. `n_bins` only applies to the reliability diagram.
+
+### Range of the spline curve
+
+With `strategy = "spline"`, the curve is not drawn from 0 to 1. It starts at the 21st smallest predicted probability and ends at the 21st largest one, so the 20 smallest and the 20 largest predictions are left out. The number is set by `spline_trim`. The spline itself is fitted on all the predictions, and the confidence band covers the same range as the curve.
+
+The ends of the range are left out because the spline is unreliable there. Where only a few patients have high predictions, the curve follows these patients alone: if most of them do not have the outcome, the end of the curve drops towards 0, and the band widens to cover almost 0 to 1. Past the largest prediction, the spline is extrapolated and can swing even further. Recalibration can give such isolated predictions close to 1.
+
+The cut-off is a number of predictions rather than a percentile because the predicted probabilities are often very skewed. When most patients have a probability under 0.05, the 95th percentile can be under 0.1, and a 5th–95th percentile range would hide most of the curve.
+
+```toml
+# Draw the spline curve up to the 51st largest prediction for all outcomes
+[display.overrides.reliability]
+strategy = "spline"
+spline_trim = 50
+
+# Draw it over all the predictions for one outcome
+[display.outcome_overrides.ANY_COMP.reliability]
+spline_trim = 0
+```
 
 ## `[display.overrides]` and `[display.outcome_overrides]`
 
@@ -105,7 +125,7 @@ The plot type is the name of the figure in the table below. Each type also has a
 | :--- | :--- | :--- |
 | `roc` | `roc_curve` | `n_bootstraps`, `n_jobs`, `save`, `show` |
 | `precision_recall` | `pr`, `pr_curve` | `n_bootstraps`, `n_jobs`, `save`, `show` |
-| `reliability` | `calibration`, `reliability_diagram` | `n_bins`, `strategy`, `cv_splines`, `dist_n_bins`, `dist_yscale`, `n_bootstraps`, `n_jobs`, `save`, `show` |
+| `reliability` | `calibration`, `reliability_diagram` | `n_bins`, `strategy`, `cv_splines`, `spline_trim`, `dist_n_bins`, `dist_yscale`, `n_bootstraps`, `n_jobs`, `save`, `show` |
 | `data_distribution` | `distribution`, `dist` | `dist_n_bins`, `dist_yscale`, `save`, `show` |
 | `dca` | `dca_curve` | `save`, `show` |
 | `strata_heatmap` | `heatmap` | `save`, `show` |
