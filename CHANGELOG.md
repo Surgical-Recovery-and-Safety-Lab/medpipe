@@ -12,6 +12,10 @@ and this project adheres to Semantic Versioning ([SemVer](https://semver.org/spe
 (OpenMP and BLAS) for the fits and predictions in the main process. The default
 is 1; `None`, in a configuration written in Python, uses the libraries' defaults.
 * `threadpoolctl` as a direct dependency.
+* The `spline_trim` option to `[display.defaults]`, the overrides and
+`plot_reliability_diagram`: the number of the smallest and of the largest
+predictions that the spline calibration curve does not cover. The default is 20;
+0 draws the curve over all the predictions.
 
 ### Changed
 * `SplineCalib` is fitted with `force_knot_endpts=False` in the spline
@@ -19,10 +23,12 @@ calibration curve and in `ici_score`, so a single extreme prediction no longer
 gets its own knot. ICI values can change slightly.
 
 ### Fixed
-* The spline calibration curve is drawn only over the range of the observed
-predictions instead of from 0 to 1. Past the largest prediction the spline was
-extrapolated, so one prediction near 1 with a negative outcome could make the
-curve drop to 0 at the right edge.
+* The spline calibration curve is no longer drawn from 0 to 1 but only where
+there are enough predictions, from the 21st smallest to the 21st largest by
+default (see `spline_trim`). Past the largest prediction the spline was
+extrapolated, and near a few isolated predictions it followed them alone, so a
+handful of predictions near 1 without the outcome could make the curve drop to
+0 at the right edge.
 * The final fit after cross-validation no longer uses one thread per CPU. With
 `HistGradientBoostingClassifier` on a shared server this made the final fit
 about 20 times slower than a single cross-validation fold.
