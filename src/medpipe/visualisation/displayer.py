@@ -751,6 +751,44 @@ def _interval_bootstrap_iteration(
     )
 
 
+def _spline_grid(
+    probas: np.ndarray, spline_trim: int, n_points: int = 100
+) -> np.ndarray:
+    """Evaluation grid of the spline calibration curve.
+
+    The grid covers the predicted probabilities without the `spline_trim`
+    smallest and the `spline_trim` largest ones. Where only a few
+    predictions remain, the spline follows them alone (or is extrapolated
+    past them) and the end of the curve can swing to 0 or 1.
+
+    Parameters
+    ----------
+    probas : numpy.ndarray
+        Predicted probabilities (already reduced to 1D).
+    spline_trim : int
+        Number of predictions left out at each end of the range. With 0
+        the grid runs from the smallest to the largest prediction.
+    n_points : int, default=100
+        Number of points of the grid.
+
+    Returns
+    -------
+    numpy.ndarray
+        Evenly spaced grid between the two cut-offs. If there are too few
+        predictions to leave out `spline_trim` at each end, or the
+        cut-offs are equal, the grid covers all the predictions.
+
+    """
+    sorted_probas = np.sort(probas)
+    lower, upper = sorted_probas[0], sorted_probas[-1]
+    if spline_trim > 0 and len(sorted_probas) > 2 * spline_trim + 1:
+        trimmed_lower = sorted_probas[spline_trim]
+        trimmed_upper = sorted_probas[-spline_trim - 1]
+        if trimmed_upper > trimmed_lower:
+            lower, upper = trimmed_lower, trimmed_upper
+    return np.linspace(lower, upper, n_points)
+
+
 def _reliability_bootstrap_iteration(
     idx: np.ndarray,
     y_true: np.ndarray,
