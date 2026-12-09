@@ -1111,9 +1111,13 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         if strategy == "spline":
             from pysplinecalib import SplineCalib
 
-            sc = SplineCalib(cv_spline=cv_splines)
+            # No forced knots at the extreme predictions: a single isolated
+            # prediction would get its own knot and could bend the curve's
+            # end sharply.
+            sc = SplineCalib(cv_spline=cv_splines, force_knot_endpts=False)
             sc.fit(probas, y_true)
-            prob_pred = np.linspace(0.0, 1.0, 100)
+            # Evaluate only over the observed range of predictions.
+            prob_pred = np.linspace(probas.min(), probas.max(), 100)
             prob_true = sc.calibrate(prob_pred)
 
             assert prob_true is not None
