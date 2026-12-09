@@ -800,7 +800,7 @@ def _reliability_bootstrap_iteration(
     if strategy == "spline":
         from pysplinecalib import SplineCalib
 
-        sc_b = SplineCalib(cv_spline=cv_splines)
+        sc_b = SplineCalib(cv_spline=cv_splines, force_knot_endpts=False)
         sc_b.fit(probas[idx], y_true[idx])
         b_true = sc_b.calibrate(prob_pred)
 
