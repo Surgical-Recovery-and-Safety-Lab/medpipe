@@ -26,6 +26,7 @@ def mock_orchestrator(tmp_path):
 
     orchestrator.config = MagicMock()
     orchestrator.config.workflow.random_state = 50
+    orchestrator.config.workflow.n_threads = 1
     orchestrator.config.workflow.evaluation.metrics.metrics = ["accuracy", "ap"]
     orchestrator.config.workflow.evaluation.metrics.n_bootstraps = 500
     orchestrator.config.workflow.evaluation.metrics.ci_level = 0.95
@@ -173,6 +174,76 @@ class TestMedpipeEvaluatorPredict:
 
         with pytest.raises(AttributeError, match="model does not implement 'predict'"):
             evaluator.predict(X, model=bad_model)
+
+
+class TestMedpipeEvaluatorThreadLimit:
+    """Tests that model predictions run inside the configured thread limit."""
+
+    @pytest.mark.parametrize(
+        "method", ["predict", "predict_proba", "decision_function"]
+    )
+    @pytest.mark.parametrize("n_threads", [None, 1, 3])
+    def test_predictions_run_inside_limit(
+        self,
+        mock_orchestrator,
+        mock_runner,
+        mock_model,
+        sample_data,
+        method,
+        n_threads,
+    ):
+        """Test the model's prediction is called while the limit is active."""
+        X, _ = sample_data
+        mock_orchestrator.config.workflow.n_threads = n_threads
+        evaluator = MedpipeClassifierEvaluator(mock_orchestrator, mock_runner)
+        assert evaluator.n_threads == n_threads
+
+        active = {"inside": False, "called_inside": None}
+
+        def enter(*args):
+            active["inside"] = True
+
+        def exit_(*args):
+            active["inside"] = False
+
+        def record(*args, **kwargs):
+            active["called_inside"] = active["inside"]
+            return np.zeros(4)
+
+        getattr(mock_model, method).side_effect = record
+        with patch("medpipe.pipeline.evaluator.limit_threads") as mock_limit:
+            mock_limit.return_value.__enter__.side_effect = enter
+            mock_limit.return_value.__exit__.side_effect = exit_
+            getattr(evaluator, method)(X, outcome="MORTALITY_30D")
+
+        mock_limit.assert_called_once_with(n_threads)
+        assert active["called_inside"] is True
+        assert active["inside"] is False
+
+    def test_predict_dist_runs_inside_limit(
+        self, mock_orchestrator, mock_runner, mock_model, sample_data
+    ):
+        """Test the regressor's predict_dist is called inside the limit."""
+        X, _ = sample_data
+        evaluator = MedpipeRegressorEvaluator(mock_orchestrator, mock_runner)
+        state = {"inside": False, "called_inside": None}
+
+        def record(*args, **kwargs):
+            state["called_inside"] = state["inside"]
+            return MagicMock()
+
+        mock_model.predict_dist.side_effect = record
+        with patch("medpipe.pipeline.evaluator.limit_threads") as mock_limit:
+            mock_limit.return_value.__enter__.side_effect = lambda *a: state.update(
+                inside=True
+            )
+            mock_limit.return_value.__exit__.side_effect = lambda *a: state.update(
+                inside=False
+            )
+            evaluator.predict_dist(X, outcome="MORTALITY_30D")
+
+        mock_limit.assert_called_once_with(1)
+        assert state["called_inside"] is True
 
 
 class TestMedpipeEvaluatorPredictProba:

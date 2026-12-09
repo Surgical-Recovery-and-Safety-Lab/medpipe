@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to Semantic Versioning ([SemVer](https://semver.org/spec/v2.0.0.html)).
 
+## [Unreleased]
+
+### Added
+* The `n_threads` option to `[workflow]`, the maximum number of threads
+(OpenMP and BLAS) for the fits and predictions in the main process. The default
+is 1; `None`, in a configuration written in Python, uses the libraries' defaults.
+* `threadpoolctl` as a direct dependency.
+
+### Fixed
+* The final fit after cross-validation no longer uses one thread per CPU. With
+`HistGradientBoostingClassifier` on a shared server this made the final fit
+about 20 times slower than a single cross-validation fold.
+
 ## [v0.5.0] - 2026-11-23
 
 ### Added
