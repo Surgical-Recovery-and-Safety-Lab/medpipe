@@ -267,3 +267,80 @@ class TestFitOutcome:
         step_names = [name for name, _ in captured_pipelines[0]]
         assert step_names == ["preprocessor", "classifier"]
         assert captured_pipelines[0][0][1] is mock_preprocessor
+
+
+class TestFitOutcomeThreadLimit:
+    """Tests that fit_outcome caps the native thread pools while fitting."""
+
+    @staticmethod
+    def _setup(mock_orchestrator, run_mode, n_threads):
+        mock_orchestrator.config.meta.run_mode = run_mode
+        mock_orchestrator.config.workflow.n_threads = n_threads
+        mock_orchestrator.config.workflow.random_state = 42
+        mock_model_setup = MagicMock(spec=ModelSetup)
+        mock_model_setup.algorithm = "HistGradientBoostingClassifier"
+        mock_model_setup.hyperparameters = {}
+        mock_model_setup.model_dump.return_value = {}
+        mock_orchestrator.config.resolved_models = {"MORTALITY_30D": mock_model_setup}
+
+    @pytest.mark.parametrize("run_mode", ["fast", "cv"])
+    @pytest.mark.parametrize("n_threads", [None, 1, 3])
+    @patch("medpipe.pipeline.runner.MedpipeClassifierRunner._save_model")
+    @patch("medpipe.pipeline.runner.MedpipeClassifierRunner._postfit")
+    @patch("medpipe.pipeline.runner.MedpipeClassifierRunner._train_model_cv")
+    @patch("medpipe.pipeline.runner.limit_threads")
+    def test_training_and_postfit_run_inside_limit(
+        self,
+        mock_limit,
+        mock_train_cv,
+        mock_postfit,
+        mock_save,
+        mock_orchestrator,
+        dummy_data,
+        run_mode,
+        n_threads,
+    ):
+        """Verify the configured n_threads is applied and that fitting and
+        post-fit adjustment both happen inside the limit, but saving does
+        not need to."""
+        self._setup(mock_orchestrator, run_mode, n_threads)
+        events: list[str] = []
+        ctx = mock_limit.return_value
+        ctx.__enter__.side_effect = lambda *a: events.append("enter")
+        ctx.__exit__.side_effect = lambda *a: events.append("exit")
+        mock_train_cv.side_effect = lambda **kw: events.append("fit")
+        mock_postfit.side_effect = lambda **kw: events.append("postfit")
+        mock_save.side_effect = lambda *a: events.append("save")
+
+        runner = MedpipeClassifierRunner(orchestrator=mock_orchestrator)
+        X_train, y_train, _, _ = dummy_data
+        with patch.object(Pipeline, "fit", side_effect=lambda *a: events.append("fit")):
+            runner.fit_outcome("MORTALITY_30D", X_train, y_train)
+
+        mock_limit.assert_called_once_with(n_threads)
+        assert events == ["enter", "fit", "postfit", "exit", "save"]
+
+    @patch("medpipe.pipeline.runner.MedpipeClassifierRunner._save_model")
+    def test_final_fit_sees_capped_thread_pools(
+        self, mock_save, mock_orchestrator, dummy_data
+    ):
+        """Verify the native thread pools are actually capped at one thread
+        while the final pipeline is fitted."""
+        from threadpoolctl import threadpool_info
+
+        self._setup(mock_orchestrator, "fast", 1)
+        seen: list[list[int]] = []
+        original_fit = Pipeline.fit
+
+        def recording_fit(self, *args, **kwargs):
+            seen.append([pool["num_threads"] for pool in threadpool_info()])
+            return original_fit(self, *args, **kwargs)
+
+        runner = MedpipeClassifierRunner(orchestrator=mock_orchestrator)
+        X_train, y_train, _, _ = dummy_data
+        with patch.object(Pipeline, "fit", recording_fit):
+            runner.fit_outcome("MORTALITY_30D", X_train, y_train)
+
+        assert len(seen) == 1
+        assert seen[0], "No native thread pool loaded to test against."
+        assert all(size == 1 for size in seen[0])

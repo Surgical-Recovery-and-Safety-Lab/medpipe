@@ -23,6 +23,7 @@ from medpipe.models.registry import ModelRegistry
 from medpipe.pipeline.estimator import DistributionalPipeline
 from medpipe.pipeline.orchestrator import MedpipeOrchestrator
 from medpipe.utils.logger import get_console_logger
+from medpipe.utils.threads import limit_threads
 
 
 class BaseRunner:
@@ -491,42 +492,48 @@ class BaseRunner:
         # 2. Configure Cross-Validation
         cv_config = self.orchestrator.config.workflow.validation.cross_validation
 
-        # 3. Training Loop
-        if self.orchestrator.config.meta.run_mode in ["audit", "cv"]:
-            assert cv_config
-            assert cv_config.strategy == "loso" or cv_config.n_splits
+        # 3-4. Training and post-hoc adjustment, with the native thread
+        # pools capped: an uncapped OpenMP estimator in the main process
+        # can be many times slower than a single-threaded one.
+        n_threads = self.orchestrator.config.workflow.n_threads
+        self.logger.debug(f"[{outcome}] Main process thread limit: {n_threads}")
+        with limit_threads(n_threads):
+            # 3. Training Loop
+            if self.orchestrator.config.meta.run_mode in ["audit", "cv"]:
+                assert cv_config
+                assert cv_config.strategy == "loso" or cv_config.n_splits
 
-            cv_splitter = self._create_cv_splitter(
-                strategy=cv_config.strategy,
-                n_splits=cv_config.n_splits,
-                random_state=self.orchestrator.config.workflow.random_state,
-                shuffle=True if cv_config.shuffle is None else cv_config.shuffle,
-            )
-            self.logger.debug(
-                f"[{outcome}] CV {type(cv_splitter).__name__} "
-                f"with arguments {cv_splitter.__dict__}"
-            )
-            best_pipeline = self._train_model_cv(
+                cv_splitter = self._create_cv_splitter(
+                    strategy=cv_config.strategy,
+                    n_splits=cv_config.n_splits,
+                    random_state=self.orchestrator.config.workflow.random_state,
+                    shuffle=True if cv_config.shuffle is None else cv_config.shuffle,
+                )
+                self.logger.debug(
+                    f"[{outcome}] CV {type(cv_splitter).__name__} "
+                    f"with arguments {cv_splitter.__dict__}"
+                )
+                best_pipeline = self._train_model_cv(
+                    outcome=outcome,
+                    pipeline=pipeline,
+                    hyperparams=hyperparams,
+                    X_train=X_train,
+                    y_train=y_train,
+                    groups_train=groups_train,
+                    cv_splitter=cv_splitter,
+                )
+            else:
+                self.logger.debug(f"[{outcome}] Fitting without any CV")
+                best_pipeline = pipeline.fit(X_train, y_train)
+
+            # 4. Optional Post-Hoc Adjustment
+            final_model = self._postfit(
                 outcome=outcome,
-                pipeline=pipeline,
-                hyperparams=hyperparams,
-                X_train=X_train,
-                y_train=y_train,
-                groups_train=groups_train,
-                cv_splitter=cv_splitter,
+                best_pipeline=best_pipeline,
+                model_config=model_config.model_dump(),
+                X_recal=X_recal,
+                y_recal=y_recal,
             )
-        else:
-            self.logger.debug(f"[{outcome}] Fitting without any CV")
-            best_pipeline = pipeline.fit(X_train, y_train)
-
-        # 4. Optional Post-Hoc Adjustment
-        final_model = self._postfit(
-            outcome=outcome,
-            best_pipeline=best_pipeline,
-            model_config=model_config.model_dump(),
-            X_recal=X_recal,
-            y_recal=y_recal,
-        )
 
         # 5. Save and Return
         self._save_model(final_model, outcome)

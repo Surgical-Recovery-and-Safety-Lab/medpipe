@@ -751,6 +751,44 @@ def _interval_bootstrap_iteration(
     )
 
 
+def _spline_grid(
+    probas: np.ndarray, spline_trim: int, n_points: int = 100
+) -> np.ndarray:
+    """Evaluation grid of the spline calibration curve.
+
+    The grid covers the predicted probabilities without the `spline_trim`
+    smallest and the `spline_trim` largest ones. Where only a few
+    predictions remain, the spline follows them alone (or is extrapolated
+    past them) and the end of the curve can swing to 0 or 1.
+
+    Parameters
+    ----------
+    probas : numpy.ndarray
+        Predicted probabilities (already reduced to 1D).
+    spline_trim : int
+        Number of predictions left out at each end of the range. With 0
+        the grid runs from the smallest to the largest prediction.
+    n_points : int, default=100
+        Number of points of the grid.
+
+    Returns
+    -------
+    numpy.ndarray
+        Evenly spaced grid between the two cut-offs. If there are too few
+        predictions to leave out `spline_trim` at each end, or the
+        cut-offs are equal, the grid covers all the predictions.
+
+    """
+    sorted_probas = np.sort(probas)
+    lower, upper = sorted_probas[0], sorted_probas[-1]
+    if spline_trim > 0 and len(sorted_probas) > 2 * spline_trim + 1:
+        trimmed_lower = sorted_probas[spline_trim]
+        trimmed_upper = sorted_probas[-spline_trim - 1]
+        if trimmed_upper > trimmed_lower:
+            lower, upper = trimmed_lower, trimmed_upper
+    return np.linspace(lower, upper, n_points)
+
+
 def _reliability_bootstrap_iteration(
     idx: np.ndarray,
     y_true: np.ndarray,
@@ -800,7 +838,7 @@ def _reliability_bootstrap_iteration(
     if strategy == "spline":
         from pysplinecalib import SplineCalib
 
-        sc_b = SplineCalib(cv_spline=cv_splines)
+        sc_b = SplineCalib(cv_spline=cv_splines, force_knot_endpts=False)
         sc_b.fit(probas[idx], y_true[idx])
         b_true = sc_b.calibrate(prob_pred)
 
@@ -858,7 +896,7 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         Render predicted probability distribution histogram and save output.
     plot_reliability_diagram(y_true, probas, outcome="default", n_bins=None,
     strategy=None, label=None, n_bootstraps=None, save=None,
-    show=False, **style_kwargs)
+    show=False, n_jobs=None, spline_trim=None, **style_kwargs)
         Compute calibration metrics (binned or spline), render reliability
         diagram with optional CIs, and save output.
     plot_strata_heatmap(outcomes, metric, strata, scores, strata_scores,
@@ -895,6 +933,7 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         "dist_yscale": "linear",
         "strategy": "uniform",
         "cv_splines": 3,
+        "spline_trim": 20,
     }
 
     def _compute_roc_data(
@@ -1060,6 +1099,7 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         random_state: int | None = 42,
         n_jobs: int | None = 1,
         cv_splines: int = 3,
+        spline_trim: int = 20,
     ) -> tuple[
         np.ndarray,
         np.ndarray,
@@ -1090,6 +1130,13 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
             Number of internal cross-validation folds `SplineCalib` uses to
             select its regularization strength (only used when
             `strategy='spline'`); `SplineCalib`'s own default is 5.
+        spline_trim : int, default=20
+            Number of the smallest and of the largest predictions that the
+            spline curve does not cover (only used when
+            `strategy='spline'`). The spline is still fitted on all the
+            predictions; only the range the curve is drawn over is
+            shortened. With 0 the curve runs from the smallest to the
+            largest prediction.
 
         Returns
         -------
@@ -1111,9 +1158,16 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         if strategy == "spline":
             from pysplinecalib import SplineCalib
 
-            sc = SplineCalib(cv_spline=cv_splines)
+            # No forced knots at the extreme predictions: a single isolated
+            # prediction would get its own knot and could bend the curve's
+            # end sharply.
+            sc = SplineCalib(cv_spline=cv_splines, force_knot_endpts=False)
             sc.fit(probas, y_true)
-            prob_pred = np.linspace(0.0, 1.0, 100)
+            # Evaluate only where there is data: past the largest (or
+            # smallest) prediction the spline is extrapolated, and near a
+            # handful of isolated predictions it follows them alone, so the
+            # curve could swing to 0 or 1 at its ends.
+            prob_pred = _spline_grid(probas, spline_trim)
             prob_true = sc.calibrate(prob_pred)
 
             assert prob_true is not None
@@ -1439,6 +1493,7 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         save: bool | None = None,
         show: bool | None = None,
         n_jobs: int | None = None,
+        spline_trim: int | None = None,
         **style_kwargs: Any,
     ) -> tuple[Figure | SubFigure, Axes]:
         """Compute calibration data, render a reliability diagram with a
@@ -1472,6 +1527,10 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         n_jobs : int, optional
             Number of parallel jobs used for the bootstrap resamples. Overrides
             the display configuration's `n_jobs` when given.
+        spline_trim : int, optional
+            Number of the smallest and of the largest predictions that the
+            spline curve does not cover (only used when strategy='spline').
+            Overrides the display configuration's `spline_trim` when given.
         **style_kwargs : Any
             Additional style parameters forwarded to `draw_reliability_diagram`.
 
@@ -1492,6 +1551,7 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
             strategy=strategy,
             n_bootstraps=n_bootstraps,
             n_jobs=n_jobs,
+            spline_trim=spline_trim,
             save=save,
             show=show,
             **style_kwargs,
@@ -1502,6 +1562,7 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
         n_bootstraps_val = cfg["n_bootstraps"]
         n_jobs_val = cfg["n_jobs"]
         cv_splines_val = cfg["cv_splines"]
+        spline_trim_val = cfg["spline_trim"]
         dist_yscale_val = cfg["dist_yscale"]
         dist_n_bins_val = cfg["dist_n_bins"]
         save_val = cfg["save"]
@@ -1522,6 +1583,7 @@ class MedpipeClassifierDisplayer(BaseDisplayer):
             n_bootstraps=n_bootstraps_val,
             n_jobs=n_jobs_val,
             cv_splines=cv_splines_val,
+            spline_trim=spline_trim_val,
         )
 
         display_label = label or "Model"

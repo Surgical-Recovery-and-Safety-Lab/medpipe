@@ -16,6 +16,7 @@ class TestWorkflowConfig:
         config_dict = {
             "random_state": None,
             "n_jobs": 1,
+            "n_threads": 1,
             "preprocessing": {
                 "preprocess": True,
                 "operations": [
@@ -112,6 +113,34 @@ class TestWorkflowConfig:
             ValidationError, match="Input should be greater than or equal to -1"
         ):
             WorkflowConfig.model_validate(self._get_valid_config_dict(n_jobs=-2))
+
+    def test_n_threads_defaults_to_one(self) -> None:
+        """Test that n_threads defaults to a single thread."""
+        raw_config = self._get_valid_config_dict()
+        del raw_config["n_threads"]
+
+        config = WorkflowConfig.model_validate(raw_config)
+
+        assert config.n_threads == 1
+
+    @pytest.mark.parametrize("n_threads", [None, 1, 8])
+    def test_n_threads_accepts_none_and_positive(self, n_threads) -> None:
+        """Test that n_threads accepts None and positive integers."""
+        config = WorkflowConfig.model_validate(
+            self._get_valid_config_dict(n_threads=n_threads)
+        )
+
+        assert config.n_threads == n_threads
+
+    @pytest.mark.parametrize("n_threads", [0, -1])
+    def test_n_threads_limit(self, n_threads) -> None:
+        """Test that n_threads must be at least 1."""
+        with pytest.raises(
+            ValidationError, match="Input should be greater than or equal to 1"
+        ):
+            WorkflowConfig.model_validate(
+                self._get_valid_config_dict(n_threads=n_threads)
+            )
 
     def test_validation_required(self) -> None:
         """Test that validation is a required field."""

@@ -9,8 +9,9 @@ from unittest.mock import MagicMock, patch
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
 
-from medpipe.visualisation.displayer import MedpipeClassifierDisplayer
+from medpipe.visualisation.displayer import MedpipeClassifierDisplayer, _spline_grid
 
 
 class TestComputeRocData:
@@ -331,9 +332,66 @@ class TestComputeReliabilityData:
 
         assert isinstance(prob_true, np.ndarray)
         assert isinstance(prob_pred, np.ndarray)
-        assert len(prob_pred) == 100  # np.linspace(0, 1, 100)
+        assert len(prob_pred) == 100
+        sorted_probas = np.sort(probas)
+        assert prob_pred[0] == pytest.approx(sorted_probas[20])
+        assert prob_pred[-1] == pytest.approx(sorted_probas[-21])
         assert lower_ci is not None
         assert upper_ci is not None
+
+    def test_compute_reliability_data_spline_no_dip_from_isolated_extreme(
+        self, mock_orchestrator
+    ) -> None:
+        """Test that one isolated prediction near 1 with a negative outcome
+        does not pull the end of the spline curve down to 0.
+
+        Before the fix the grid ran to exactly 1.0, which SplineCalib maps to
+        about +19 log-odds, and a knot was forced at the isolated prediction;
+        the curve's last point then dropped to about 0.
+        """
+        rng = np.random.default_rng(0)
+        n = 50_000
+        probas = np.clip(1 / (1 + np.exp(-rng.normal(-5, 1.0, n))), 0, 0.6)
+        y_true = (rng.random(n) < probas).astype(int)
+        probas = np.append(probas, [0.80, 0.9995])
+        y_true = np.append(y_true, [1, 0])
+        displayer = MedpipeClassifierDisplayer(orchestrator=mock_orchestrator)
+
+        prob_true, prob_pred, _, _ = displayer._compute_reliability_data(
+            y_true=y_true,
+            probas=probas,
+            strategy="spline",
+            n_bootstraps=0,
+            spline_trim=0,
+        )
+
+        assert prob_pred[-1] == pytest.approx(0.9995)
+        assert prob_true[-1] > 0.3
+
+    def test_compute_reliability_data_spline_trim_drops_sparse_cluster(
+        self, mock_orchestrator
+    ) -> None:
+        """Test that the default `spline_trim` ends the curve before a small
+        cluster of predictions near 1 that mostly lack the outcome.
+
+        This is the shape recalibration can give: the bulk of the predictions
+        stop around 0.6, then about ten patients sit near 1. Without the cut
+        the curve follows those patients alone and its end drops.
+        """
+        rng = np.random.default_rng(0)
+        n = 50_000
+        probas = np.clip(1 / (1 + np.exp(-rng.normal(-4, 1.5, n))), 0, 0.6)
+        y_true = (rng.random(n) < probas).astype(int)
+        probas = np.append(probas, [0.82] + [0.99999] * 10)
+        y_true = np.append(y_true, [1] + [0] * 8 + [1] * 2)
+        displayer = MedpipeClassifierDisplayer(orchestrator=mock_orchestrator)
+
+        prob_true, prob_pred, _, _ = displayer._compute_reliability_data(
+            y_true=y_true, probas=probas, strategy="spline", n_bootstraps=0
+        )
+
+        assert prob_pred[-1] <= 0.6
+        assert prob_true[-1] > 0.3
 
     def test_compute_reliability_data_disabled_bootstraps(
         self, mock_orchestrator, sample_binary_data
@@ -653,3 +711,61 @@ class TestRuntimeNJobsOverride:
 
         for spy in started.values():
             assert spy.call_args.kwargs["n_jobs"] == 2
+
+
+class TestSplineGrid:
+    """Tests for `_spline_grid`, the evaluation grid of the spline curve."""
+
+    def test_trims_the_extremes(self) -> None:
+        """Test that the grid leaves out `spline_trim` predictions at each end."""
+        probas = np.arange(100) / 100
+
+        grid = _spline_grid(probas, spline_trim=20)
+
+        assert len(grid) == 100
+        assert grid[0] == pytest.approx(0.20)
+        assert grid[-1] == pytest.approx(0.79)
+
+    def test_order_does_not_matter(self) -> None:
+        """Test that the cut-offs come from the sorted predictions."""
+        probas = np.random.default_rng(0).permutation(np.arange(100) / 100)
+
+        grid = _spline_grid(probas, spline_trim=20)
+
+        assert grid[0] == pytest.approx(0.20)
+        assert grid[-1] == pytest.approx(0.79)
+
+    def test_zero_covers_all_predictions(self) -> None:
+        """Test that `spline_trim=0` spans the smallest to the largest prediction."""
+        probas = np.array([0.3, 0.01, 0.99, 0.5])
+
+        grid = _spline_grid(probas, spline_trim=0)
+
+        assert grid[0] == pytest.approx(0.01)
+        assert grid[-1] == pytest.approx(0.99)
+
+    def test_too_few_predictions_falls_back_to_full_range(self) -> None:
+        """Test that the full range is used when 2 * spline_trim + 1 or fewer
+        predictions are available."""
+        probas = np.linspace(0.1, 0.9, 41)
+
+        grid = _spline_grid(probas, spline_trim=20)
+
+        assert grid[0] == pytest.approx(0.1)
+        assert grid[-1] == pytest.approx(0.9)
+
+    def test_tied_cut_offs_fall_back_to_full_range(self) -> None:
+        """Test that the full range is used when both cut-offs are the same
+        value, which would give an empty range."""
+        probas = np.concatenate([[0.01], np.full(100, 0.2), [0.9]])
+
+        grid = _spline_grid(probas, spline_trim=20)
+
+        assert grid[0] == pytest.approx(0.01)
+        assert grid[-1] == pytest.approx(0.9)
+
+    def test_n_points(self) -> None:
+        """Test that `n_points` sets the length of the grid."""
+        grid = _spline_grid(np.arange(100) / 100, spline_trim=5, n_points=7)
+
+        assert len(grid) == 7

@@ -187,6 +187,7 @@ def _make_mock_orchestrator():
     orchestrator = MagicMock()
     orchestrator.run_dir = "/tmp/does-not-matter"
     orchestrator.config.workflow.random_state = 7
+    orchestrator.config.workflow.n_threads = 1
     orchestrator.config.workflow.evaluation.metrics.metrics = ["rmse", "mae"]
     orchestrator.config.workflow.evaluation.metrics.n_bootstraps = 50
     orchestrator.config.workflow.evaluation.metrics.ci_level = 0.95

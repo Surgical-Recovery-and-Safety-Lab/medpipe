@@ -6,6 +6,7 @@ How the data is prepared, split and validated, and how the fitted models are eva
 [workflow]
 random_state = 42
 n_jobs = 2
+n_threads = 1
 
 [workflow.preprocessing]
 # ...
@@ -21,6 +22,7 @@ n_jobs = 2
 | :--- | :--- | :--- | :--- |
 | `random_state` | integer | `42` | Seed for the random parts of the pipeline. Must be 0 or more. |
 | `n_jobs` | integer | `1` | Number of parallel jobs. Use `-1` for all processors. |
+| `n_threads` | integer | `1` | Maximum number of threads for the fits and predictions in the main process. Must be 1 or more. |
 | [`preprocessing`](#workflowpreprocessing) | table | none | Transformations applied to the predictors. |
 | [`validation`](#workflowvalidation) | table | required | How the data is split and cross-validated. |
 | [`evaluation`](#workflowevaluation) | table | required | Metrics, confidence intervals and subgroup analysis. |
@@ -28,6 +30,16 @@ n_jobs = 2
 `random_state` seeds the random train/test and recalibration splits, the shuffling in cross-validation, and the bootstrap resampling of the confidence intervals. Running the same configuration on the same data therefore gives the same splits and intervals. It is not passed to the models. To fix the randomness of a model, set the model's own `random_state` in its [hyperparameters](default_model.md#hyperparameters).
 
 `n_jobs` sets the parallelism of cross-validation, grid search and the bootstrap resampling. It does not affect the plots.
+
+`n_threads` limits the threads that the model libraries (OpenMP and BLAS) start in the main process. It applies to the final fit after cross-validation, the fit in the `fast` and `eval` modes, the recalibration, and the predictions. The cross-validation and grid search folds run in the `n_jobs` worker processes, which keep their own limit of about one thread each, unless `n_jobs` is 1, in which case the folds run in the main process and `n_threads` applies to them too.
+
+By default these libraries start one thread per CPU. Models such as `HistGradientBoostingClassifier` can then be many times slower than with a single thread, especially on a shared server or with a CPU quota, because the threads keep waiting for each other. The default of 1 avoids this. Set a higher value only on a machine you have to yourself, after checking that it is faster. In a configuration written in Python, `None` leaves the libraries' defaults.
+
+```toml
+[workflow]
+n_jobs = 10     # 10 cross-validation folds in parallel
+n_threads = 1   # final fit and predictions on a single thread
+```
 
 ## `[workflow.preprocessing]`
 

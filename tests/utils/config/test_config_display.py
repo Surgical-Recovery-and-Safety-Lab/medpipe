@@ -23,6 +23,7 @@ class TestDisplayDefaultsConfig:
         assert config.dist_n_bins == 10
         assert config.dist_yscale == "linear"
         assert config.strategy == "uniform"
+        assert config.spline_trim == 20
 
     def test_custom_values(self) -> None:
         """Test instantiating with custom values."""
@@ -49,6 +50,14 @@ class TestDisplayDefaultsConfig:
         assert config.n_bootstraps == 500
         assert getattr(config, "dpi", None) == 300
         assert getattr(config, "custom_color", None) == "blue"
+
+    def test_spline_trim_limit(self) -> None:
+        """Test that spline_trim must be non-negative, and that 0 is accepted."""
+        assert DisplayDefaultsConfig(spline_trim=0).spline_trim == 0
+        with pytest.raises(
+            ValidationError, match="Input should be greater than or equal to 0"
+        ):
+            DisplayDefaultsConfig(spline_trim=-1)
 
     def test_n_bootstraps_limit(self) -> None:
         """Test that n_bootstraps must be non-negative."""

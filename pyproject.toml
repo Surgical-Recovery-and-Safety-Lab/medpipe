@@ -35,6 +35,7 @@ dependencies = [
   "scikit-learn>=1.8.0",
   "scipy>=1.12.0",
   "scores>=2.6.0",
+  "threadpoolctl>=3.1.0",
 ]
 
 [project.urls]
@@ -80,6 +81,7 @@ module = [
   "pysplinecalib.*",
   "scores.*",
   "sklearn.*",
+  "threadpoolctl.*",
 ]
 ignore_missing_imports = true
 

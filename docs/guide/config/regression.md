@@ -104,7 +104,7 @@ pit_n_bins = 20
 | `coverage_levels` | list of numbers | `5` to `95` in steps of 10 | Nominal coverage of the prediction intervals, in percent, evaluated by the coverage, sharpness and Winkler score curves. Each level must be strictly between 0 and 100. |
 | `pit_n_bins` | integer | `20` | Number of bins of the PIT histogram. |
 
-The keys of the classification defaults that only concern classifiers, `n_bins`, `strategy` and `cv_splines`, are rejected. Unlike for classification, other keys are rejected too.
+The keys of the classification defaults that only concern classifiers, `n_bins`, `strategy`, `cv_splines` and `spline_trim`, are rejected. Unlike for classification, other keys are rejected too.
 
 ### Figures
 
