@@ -141,7 +141,7 @@ def ici_score(y: npt.NDArray, y_pred: npt.NDArray, cv_splines: int = 3) -> float
     if y_pred.ndim == 2:
         y_pred = y_pred[:, 1]
 
-    spline = SplineCalib(cv_spline=cv_splines)
+    spline = SplineCalib(cv_spline=cv_splines, force_knot_endpts=False)
     spline.fit(y_pred, y)
     smoothed_outputs = spline.predict(y_pred)
 

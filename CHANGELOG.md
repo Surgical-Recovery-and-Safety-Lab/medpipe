@@ -13,7 +13,16 @@ and this project adheres to Semantic Versioning ([SemVer](https://semver.org/spe
 is 1; `None`, in a configuration written in Python, uses the libraries' defaults.
 * `threadpoolctl` as a direct dependency.
 
+### Changed
+* `SplineCalib` is fitted with `force_knot_endpts=False` in the spline
+calibration curve and in `ici_score`, so a single extreme prediction no longer
+gets its own knot. ICI values can change slightly.
+
 ### Fixed
+* The spline calibration curve is drawn only over the range of the observed
+predictions instead of from 0 to 1. Past the largest prediction the spline was
+extrapolated, so one prediction near 1 with a negative outcome could make the
+curve drop to 0 at the right edge.
 * The final fit after cross-validation no longer uses one thread per CPU. With
 `HistGradientBoostingClassifier` on a shared server this made the final fit
 about 20 times slower than a single cross-validation fold.
