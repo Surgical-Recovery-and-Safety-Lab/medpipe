@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
 
 from medpipe.visualisation.displayer import MedpipeClassifierDisplayer
 
@@ -331,9 +332,36 @@ class TestComputeReliabilityData:
 
         assert isinstance(prob_true, np.ndarray)
         assert isinstance(prob_pred, np.ndarray)
-        assert len(prob_pred) == 100  # np.linspace(0, 1, 100)
+        assert len(prob_pred) == 100
+        assert prob_pred[0] == pytest.approx(probas.min())
+        assert prob_pred[-1] == pytest.approx(probas.max())
         assert lower_ci is not None
         assert upper_ci is not None
+
+    def test_compute_reliability_data_spline_no_dip_from_isolated_extreme(
+        self, mock_orchestrator
+    ) -> None:
+        """Test that one isolated prediction near 1 with a negative outcome
+        does not pull the end of the spline curve down to 0.
+
+        Before the fix the grid ran to exactly 1.0, which SplineCalib maps to
+        about +19 log-odds, and a knot was forced at the isolated prediction;
+        the curve's last point then dropped to about 0.
+        """
+        rng = np.random.default_rng(0)
+        n = 50_000
+        probas = np.clip(1 / (1 + np.exp(-rng.normal(-5, 1.0, n))), 0, 0.6)
+        y_true = (rng.random(n) < probas).astype(int)
+        probas = np.append(probas, [0.80, 0.9995])
+        y_true = np.append(y_true, [1, 0])
+        displayer = MedpipeClassifierDisplayer(orchestrator=mock_orchestrator)
+
+        prob_true, prob_pred, _, _ = displayer._compute_reliability_data(
+            y_true=y_true, probas=probas, strategy="spline", n_bootstraps=0
+        )
+
+        assert prob_pred[-1] == pytest.approx(0.9995)
+        assert prob_true[-1] > 0.3
 
     def test_compute_reliability_data_disabled_bootstraps(
         self, mock_orchestrator, sample_binary_data
